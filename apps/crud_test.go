@@ -9,7 +9,7 @@ import (
 
 func TestAttributeScopesToClaimMapping(t *testing.T) {
 	mappings := attributeScopesToClaimMapping([]*descope.ThirdPartyApplicationScope{
-		{Name: "contact", Description: "Fetch user contact details", Values: []string{"displayName", "email", "customAttributes.team", "unknown"}},
+		{Name: "contact", Description: "Fetch user contact details", Values: []string{"displayName", "email", "customAttributes.team", "customAttributes.", "unknown"}},
 		{Name: "empty", Description: "No attributes"},
 	})
 
