@@ -135,7 +135,7 @@ func serverError(statusCode int) *descope.Error {
 }
 
 func TestImportRetriesTransientPollErrors(t *testing.T) {
-	for _, transientErr := range []error{errors.New("network down"), serverError(http.StatusBadGateway), serverError(http.StatusTooManyRequests)} {
+	for _, transientErr := range []error{errors.New("network down"), serverError(http.StatusBadGateway), serverError(http.StatusTooManyRequests), descope.ErrInvalidResponse} {
 		t.Run(transientErr.Error(), func(t *testing.T) {
 			req := &descope.ImportSnapshotRequest{}
 			mockProject := startedImport(t, req)
@@ -163,11 +163,12 @@ func TestImportRetriesTransientPollErrors(t *testing.T) {
 func TestImportTransientPollErrorsUntilTimeout(t *testing.T) {
 	req := &descope.ImportSnapshotRequest{}
 	mockProject := startedImport(t, req)
-	mockProject.GetImportSnapshotProcessError = serverError(http.StatusServiceUnavailable)
+	unavailableErr := serverError(http.StatusServiceUnavailable)
+	mockProject.GetImportSnapshotProcessError = unavailableErr
 	useMockProject(t, mockProject, 5*time.Millisecond)
 
 	err := (&importer{}).Import(req)
-	if err == nil || !strings.Contains(err.Error(), "did not finish within 5ms") {
+	if !errors.Is(err, unavailableErr) || !strings.Contains(err.Error(), "did not finish within 5ms") {
 		t.Fatalf("expected timeout error, got %v", err)
 	}
 }
