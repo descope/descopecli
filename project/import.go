@@ -109,8 +109,10 @@ func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
 	}
 
 	deadline := time.Now().Add(Flags.Timeout)
+	pollCtx, cancelPolls := context.WithDeadline(ctx, deadline)
+	defer cancelPolls()
 	for {
-		process, err := project.GetImportSnapshotProcess(ctx, started.ImportID)
+		process, err := project.GetImportSnapshotProcess(pollCtx, started.ImportID)
 		switch {
 		case descope.IsNotFoundError(err):
 			return fmt.Errorf("the snapshot import status is no longer available, the import may have finished and it is safe to run it again: %w", err)
