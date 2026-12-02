@@ -83,10 +83,10 @@ func (im *importer) Run(validate bool) (err error) {
 }
 
 func (im *importer) Import(req *descope.ImportSnapshotRequest) error {
+	shared.PrintProgress("Importing snapshot...")
 	if Flags.Async {
 		return im.importAsync(req)
 	}
-	shared.PrintProgress("Importing snapshot...")
 	if err := shared.Descope.Management.Project().ImportSnapshot(context.Background(), req); err != nil {
 		return err
 	}
@@ -95,7 +95,9 @@ func (im *importer) Import(req *descope.ImportSnapshotRequest) error {
 }
 
 func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
-	shared.PrintProgress("Importing snapshot...")
+	if Flags.Timeout <= 0 {
+		return errors.New("the --timeout flag must be a positive duration such as 300s or 45m")
+	}
 	ctx := context.Background()
 	project := shared.Descope.Management.Project()
 	started, err := project.ImportSnapshotAsync(ctx, req)
@@ -132,7 +134,7 @@ var importPollInterval = 5 * time.Second
 func printImportFailure(process *descope.ImportSnapshotProcess) {
 	if shared.Flags.Json {
 		shared.PrintIndented(process)
-		return
+		os.Exit(1)
 	}
 	shared.PrintProgress("Import failed: " + process.Error)
 	for _, step := range process.Steps {
