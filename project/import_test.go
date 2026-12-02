@@ -1,8 +1,13 @@
 package project
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -99,25 +104,28 @@ func TestImportTimeout(t *testing.T) {
 }
 
 func TestImportConflict(t *testing.T) {
-	mockProject := &mgmt.MockProject{
-		ImportSnapshotAsyncError: &descope.Error{Code: "E000000", Info: map[string]any{descope.ErrorInfoKeys.HTTPResponseStatusCode: http.StatusConflict}},
-		GetImportSnapshotProcessAssert: func(string) {
-			t.Error("polled after a rejected start")
-		},
+	req := &descope.ImportSnapshotRequest{}
+	mockProject := startedImport(t, req)
+	mockProject.ImportSnapshotAsyncError = &descope.Error{Code: "E000000", Info: map[string]any{descope.ErrorInfoKeys.HTTPResponseStatusCode: http.StatusConflict}}
+	mockProject.GetImportSnapshotProcessAssert = func(string) {
+		t.Error("polled after a rejected start")
 	}
 	useMockProject(t, mockProject, time.Minute)
 
-	err := (&importer{}).Import(&descope.ImportSnapshotRequest{})
+	err := (&importer{}).Import(req)
 	if err == nil || !strings.Contains(err.Error(), "another snapshot import is already running") {
 		t.Fatalf("expected conflict error, got %v", err)
 	}
 }
 
 func TestImportStartErrorPassesThrough(t *testing.T) {
+	req := &descope.ImportSnapshotRequest{}
 	startErr := errors.New("boom")
-	useMockProject(t, &mgmt.MockProject{ImportSnapshotAsyncError: startErr}, time.Minute)
+	mockProject := startedImport(t, req)
+	mockProject.ImportSnapshotAsyncError = startErr
+	useMockProject(t, mockProject, time.Minute)
 
-	if err := (&importer{}).Import(&descope.ImportSnapshotRequest{}); !errors.Is(err, startErr) {
+	if err := (&importer{}).Import(req); !errors.Is(err, startErr) {
 		t.Fatalf("expected start error, got %v", err)
 	}
 }
@@ -160,5 +168,51 @@ func TestImportWithoutAsyncCallsSyncImport(t *testing.T) {
 	}
 	if syncCalls != 1 {
 		t.Errorf("expected 1 sync import, got %d", syncCalls)
+	}
+}
+
+func TestImportRejectsNonPositiveTimeout(t *testing.T) {
+	mockProject := &mgmt.MockProject{
+		ImportSnapshotAsyncAssert: func(*descope.ImportSnapshotRequest) {
+			t.Error("started an import with a non-positive timeout")
+		},
+	}
+	useMockProject(t, mockProject, 0)
+
+	err := (&importer{}).Import(&descope.ImportSnapshotRequest{})
+	if err == nil || !strings.Contains(err.Error(), "--timeout flag must be a positive duration") {
+		t.Fatalf("expected timeout validation error, got %v", err)
+	}
+}
+
+func TestImportFailedJSONPrintsOneDocument(t *testing.T) {
+	if os.Getenv("DESCOPECLI_IMPORT_FAILED_JSON_CHILD") == "1" {
+		req := &descope.ImportSnapshotRequest{}
+		mockProject := startedImport(t, req)
+		mockProject.GetImportSnapshotProcessResponse = &descope.ImportSnapshotProcess{Status: descope.ImportSnapshotStatusFailed, Error: "flows failed"}
+		useMockProject(t, mockProject, time.Minute)
+		shared.Flags.Json = true
+		shared.ExitWithStatus((&importer{}).Import(req))
+	}
+
+	child := exec.Command(os.Args[0], "-test.run=^TestImportFailedJSONPrintsOneDocument$")
+	child.Env = append(os.Environ(), "DESCOPECLI_IMPORT_FAILED_JSON_CHILD=1")
+	output, err := child.Output()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("expected exit code 1, got %v", err)
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(output))
+	var process descope.ImportSnapshotProcess
+	if err := decoder.Decode(&process); err != nil {
+		t.Fatalf("failed to decode output %q: %v", output, err)
+	}
+	if process.Status != descope.ImportSnapshotStatusFailed || process.Error != "flows failed" {
+		t.Errorf("unexpected process %+v", process)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		t.Errorf("expected a single JSON document, got extra output %v", extra)
 	}
 }
