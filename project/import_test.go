@@ -2,10 +2,12 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -280,5 +282,41 @@ func TestImportFailedJSONPrintsOneDocument(t *testing.T) {
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		t.Errorf("expected a single JSON document, got extra output %v", extra)
+	}
+}
+
+func TestImportPollStopsAtTimeoutDeadline(t *testing.T) {
+	releaseHangingPoll := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"importId":"` + testImportID + `"}`))
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/"+testImportID) {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-releaseHangingPoll:
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(releaseHangingPoll) })
+
+	descopeClient, err := client.NewWithConfig(&client.Config{ProjectID: "P2test", ManagementKey: "K2test", DescopeBaseURL: server.URL, RequestTimeout: 3 * time.Second})
+	if err != nil {
+		t.Fatalf("failed to create client: %v", err)
+	}
+	useMockProject(t, nil, 50*time.Millisecond)
+	shared.Descope = descopeClient
+
+	started := time.Now()
+	err = (&importer{}).Import(&descope.ImportSnapshotRequest{})
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "did not finish within 50ms") {
+		t.Fatalf("expected timeout error, got %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Errorf("poll ran past the timeout deadline for %s", elapsed)
 	}
 }
