@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -119,12 +120,49 @@ func createReq(id, name string) (req *descope.ThirdPartyApplicationRequest, err 
 		return nil, err
 	}
 
-	req.AttributesScopes, err = parseScopes(Flags.AttributeScopes, "attribute", "user attributes")
+	attributeScopes, err := parseScopes(Flags.AttributeScopes, "attribute", "user attributes")
 	if err != nil {
 		return nil, err
 	}
+	req.ScopeClaimMapping = attributeScopesToClaimMapping(attributeScopes)
 
 	return req, nil
+}
+
+var attributeClaims = map[string]map[string]string{
+	"email": {
+		"email":          "{{user.email}}",
+		"email_verified": "{{user.verifiedEmail}}",
+	},
+	"verifiedEmail": {"email_verified": "{{user.verifiedEmail}}"},
+	"phone": {
+		"phone_number":          "{{user.phone}}",
+		"phone_number_verified": "{{user.verifiedPhone}}",
+	},
+	"verifiedPhone": {"phone_number_verified": "{{user.verifiedPhone}}"},
+	"displayName":   {"name": "{{user.name}}"},
+	"givenName":     {"given_name": "{{user.givenName}}"},
+	"familyName":    {"family_name": "{{user.familyName}}"},
+	"middleName":    {"middle_name": "{{user.middleName}}"},
+	"picture":       {"picture": "{{user.picture}}"},
+	"loginId":       {"loginId": "{{user.loginIds}}"},
+}
+
+const customAttributesPrefix = "customAttributes."
+
+func attributeScopesToClaimMapping(scopes []*descope.ThirdPartyApplicationScope) []*descope.ThirdPartyApplicationScopeClaimMapping {
+	mappings := []*descope.ThirdPartyApplicationScopeClaimMapping{}
+	for _, scope := range scopes {
+		claims := map[string]string{}
+		for _, attribute := range scope.Values {
+			maps.Copy(claims, attributeClaims[attribute])
+			if name, found := strings.CutPrefix(attribute, customAttributesPrefix); found && name != "" {
+				claims[name] = "{{user.customAttributes." + name + "}}"
+			}
+		}
+		mappings = append(mappings, &descope.ThirdPartyApplicationScopeClaimMapping{Scope: scope.Name, Description: scope.Description, Claims: claims, Mandatory: true})
+	}
+	return mappings
 }
 
 func parseScopes(strs []string, kind string, values string) ([]*descope.ThirdPartyApplicationScope, error) {
