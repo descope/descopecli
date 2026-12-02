@@ -130,16 +130,81 @@ func TestImportStartErrorPassesThrough(t *testing.T) {
 	}
 }
 
+func serverError(statusCode int) *descope.Error {
+	return &descope.Error{Code: "E000000", Info: map[string]any{descope.ErrorInfoKeys.HTTPResponseStatusCode: statusCode}}
+}
+
+func TestImportRetriesTransientPollErrors(t *testing.T) {
+	for _, transientErr := range []error{errors.New("network down"), serverError(http.StatusBadGateway), serverError(http.StatusTooManyRequests)} {
+		t.Run(transientErr.Error(), func(t *testing.T) {
+			req := &descope.ImportSnapshotRequest{}
+			mockProject := startedImport(t, req)
+			polls := 0
+			mockProject.GetImportSnapshotProcessError = transientErr
+			mockProject.GetImportSnapshotProcessAssert = func(string) {
+				polls++
+				if polls == 2 {
+					mockProject.GetImportSnapshotProcessError = nil
+					mockProject.GetImportSnapshotProcessResponse = &descope.ImportSnapshotProcess{Status: descope.ImportSnapshotStatusCompleted}
+				}
+			}
+			useMockProject(t, mockProject, time.Minute)
+
+			if err := (&importer{}).Import(req); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if polls != 2 {
+				t.Errorf("expected 2 polls, got %d", polls)
+			}
+		})
+	}
+}
+
+func TestImportTransientPollErrorsUntilTimeout(t *testing.T) {
+	req := &descope.ImportSnapshotRequest{}
+	mockProject := startedImport(t, req)
+	mockProject.GetImportSnapshotProcessError = serverError(http.StatusServiceUnavailable)
+	useMockProject(t, mockProject, 5*time.Millisecond)
+
+	err := (&importer{}).Import(req)
+	if err == nil || !strings.Contains(err.Error(), "did not finish within 5ms") {
+		t.Fatalf("expected timeout error, got %v", err)
+	}
+}
+
+func TestImportPollNotFoundSaysImportMayHaveFinished(t *testing.T) {
+	req := &descope.ImportSnapshotRequest{}
+	mockProject := startedImport(t, req)
+	polls := 0
+	mockProject.GetImportSnapshotProcessAssert = func(string) { polls++ }
+	notFoundErr := serverError(http.StatusNotFound)
+	mockProject.GetImportSnapshotProcessError = notFoundErr
+	useMockProject(t, mockProject, time.Minute)
+
+	err := (&importer{}).Import(req)
+	if !errors.Is(err, notFoundErr) || !strings.Contains(err.Error(), "the import may have finished and it is safe to run it again") {
+		t.Fatalf("expected not found error, got %v", err)
+	}
+	if polls != 1 {
+		t.Errorf("expected 1 poll, got %d", polls)
+	}
+}
+
 func TestImportPollErrorSaysImportMayStillRun(t *testing.T) {
 	req := &descope.ImportSnapshotRequest{}
 	mockProject := startedImport(t, req)
-	pollErr := errors.New("network down")
+	polls := 0
+	mockProject.GetImportSnapshotProcessAssert = func(string) { polls++ }
+	pollErr := serverError(http.StatusForbidden)
 	mockProject.GetImportSnapshotProcessError = pollErr
 	useMockProject(t, mockProject, time.Minute)
 
 	err := (&importer{}).Import(req)
 	if !errors.Is(err, pollErr) || !strings.Contains(err.Error(), "may still be running") {
 		t.Fatalf("expected poll error, got %v", err)
+	}
+	if polls != 1 {
+		t.Errorf("expected 1 poll, got %d", polls)
 	}
 }
 

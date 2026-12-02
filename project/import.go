@@ -111,14 +111,16 @@ func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
 	deadline := time.Now().Add(Flags.Timeout)
 	for {
 		process, err := project.GetImportSnapshotProcess(ctx, started.ImportID)
-		if err != nil {
+		switch {
+		case descope.IsNotFoundError(err):
+			return fmt.Errorf("the snapshot import status is no longer available, the import may have finished and it is safe to run it again: %w", err)
+		case err != nil && !isTransientError(err):
 			return fmt.Errorf("failed to check the snapshot import status, the import may still be running on the server and it is safe to run it again: %w", err)
-		}
-		switch process.Status {
-		case descope.ImportSnapshotStatusCompleted:
+		case err != nil:
+		case process.Status == descope.ImportSnapshotStatusCompleted:
 			shared.PrintProgress("Done")
 			return nil
-		case descope.ImportSnapshotStatusFailed:
+		case process.Status == descope.ImportSnapshotStatusFailed:
 			printImportFailure(process)
 			return errors.New("snapshot import failed")
 		}
@@ -130,6 +132,15 @@ func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
 }
 
 var importPollInterval = 5 * time.Second
+
+func isTransientError(err error) bool {
+	descopeErr := descope.AsError(err)
+	if descopeErr == nil {
+		return true
+	}
+	statusCode, _ := descopeErr.Info[descope.ErrorInfoKeys.HTTPResponseStatusCode].(int)
+	return statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError
+}
 
 func printImportFailure(process *descope.ImportSnapshotProcess) {
 	if shared.Flags.Json {
