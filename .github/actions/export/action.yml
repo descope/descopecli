@@ -36,7 +36,7 @@ runs:
   using: 'composite'
   steps:
     - name: Install Descope CLI
-      uses: descope/descopecli/.github/actions/install@fc7395f856c1d41eae84031f6032b3af3279e697 # main
+      uses: descope/descopecli/.github/actions/install@04b59d227095445071b7576c0d6ec723c21bcfcc # main
       with:
         version: ${{ inputs.descopecli_version }}
 
