@@ -124,6 +124,9 @@ func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
 			printImportFailure(process)
 			return errors.New("snapshot import failed")
 		}
+		if time.Now().After(deadline) && err != nil {
+			return fmt.Errorf("snapshot import did not finish within %s, it may still be running on the server and it is safe to run it again: %w", Flags.Timeout, err)
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("snapshot import did not finish within %s, it may still be running on the server and it is safe to run it again", Flags.Timeout)
 		}
@@ -135,7 +138,7 @@ var importPollInterval = 5 * time.Second
 
 func isTransientError(err error) bool {
 	descopeErr := descope.AsError(err)
-	if descopeErr == nil {
+	if descopeErr == nil || descopeErr.Is(descope.ErrInvalidResponse) {
 		return true
 	}
 	statusCode, _ := descopeErr.Info[descope.ErrorInfoKeys.HTTPResponseStatusCode].(int)
