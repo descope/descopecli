@@ -2,8 +2,8 @@ github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6N
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 h1:5RVFMOWjMyRy8cARdy79nAmgYw3hK/4HUq48LQ6Wwqo=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1/go.mod h1:ZXNYxsqcloTdSy/rNShjYzMhyjf0LaoftYK0p+A3h40=
-github.com/descope/go-sdk v1.41.1 h1:ymHD0xsEOPcFI4PA5plZSLHOAmRUzmWPzw42jDUjklI=
-github.com/descope/go-sdk v1.41.1/go.mod h1:SBYkqKAjhjCBiCSGunWTO2SQZg4nEqAQ7LZSXVkjdhc=
+github.com/descope/go-sdk v1.41.2-0.20261202084925-6ae8841c4890 h1:JN4b+fjM/3vvQhgQzDb+zFOJxucVRv4E0i/+UshQATw=
+github.com/descope/go-sdk v1.41.2-0.20261202084925-6ae8841c4890/go.mod h1:SBYkqKAjhjCBiCSGunWTO2SQZg4nEqAQ7LZSXVkjdhc=
 github.com/goccy/go-json v0.10.6 h1:p8HrPJzOakx/mn/bQtjgNjdTcN+/S6FcG2CTtQOrHVU=
 github.com/goccy/go-json v0.10.6/go.mod h1:oq7eo15ShAhp70Anwd5lgX2pLfOS3QCiwU/PULtXL6M=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=

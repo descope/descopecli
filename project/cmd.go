@@ -1,6 +1,8 @@
 package project
 
 import (
+	"time"
+
 	"github.com/descope/descopecli/shared"
 	"github.com/spf13/cobra"
 )
@@ -16,6 +18,8 @@ var Flags struct {
 	Force          bool
 	NoAssets       bool
 	Excludes       []string
+	Async          bool
+	Timeout        time.Duration
 }
 
 func AddCommands(parent *cobra.Command, group *cobra.Group) {
@@ -60,6 +64,8 @@ func AddCommands(parent *cobra.Command, group *cobra.Group) {
 		cmd.Flags().StringVarP(&Flags.Path, "path", "p", "", "the path to read the snapshot from")
 		cmd.Flags().StringVar(&Flags.SecretsInput, "secrets-input", "", "the path to a JSON file with required secrets")
 		cmd.Flags().StringSliceVar(&Flags.Excludes, "exclude", nil, "a resource type to exclude from the import (e.g. --exclude lists)")
+		cmd.Flags().BoolVar(&Flags.Async, "async", false, "start the import on the server and wait for it to finish, for large snapshots that take longer than a single request allows")
+		cmd.Flags().DurationVar(&Flags.Timeout, "timeout", 30*time.Minute, "how long to wait for an --async import to finish (e.g. 45m), ignored without --async")
 		cmd.PreRunE = shared.ProjectPreRun
 	})
 
