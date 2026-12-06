@@ -3,7 +3,7 @@ module github.com/descope/descopecli
 go 1.26.10
 
 require (
-	github.com/descope/go-sdk v1.43.0
+	github.com/descope/go-sdk v1.43.1
 	github.com/spf13/cobra v1.10.2
 )
 
