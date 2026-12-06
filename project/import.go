@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/descope/descopecli/shared"
 	"github.com/descope/go-sdk/descope"
@@ -82,11 +84,84 @@ func (im *importer) Run(validate bool) (err error) {
 
 func (im *importer) Import(req *descope.ImportSnapshotRequest) error {
 	shared.PrintProgress("Importing snapshot...")
+	if Flags.Async {
+		return im.importAsync(req)
+	}
 	if err := shared.Descope.Management.Project().ImportSnapshot(context.Background(), req); err != nil {
 		return err
 	}
 	shared.PrintProgress("Done")
 	return nil
+}
+
+func (im *importer) importAsync(req *descope.ImportSnapshotRequest) error {
+	if Flags.Timeout <= 0 {
+		return errors.New("the --timeout flag must be a positive duration such as 300s or 45m")
+	}
+	ctx := context.Background()
+	project := shared.Descope.Management.Project()
+	started, err := project.ImportSnapshotAsync(ctx, req)
+	if err != nil {
+		if descopeErr := descope.AsError(err); descopeErr != nil && descopeErr.Info[descope.ErrorInfoKeys.HTTPResponseStatusCode] == http.StatusConflict {
+			return errors.New("another snapshot import is already running on this project, wait for it to finish and try again")
+		}
+		return err
+	}
+
+	deadline := time.Now().Add(Flags.Timeout)
+	pollCtx, cancelPolls := context.WithDeadline(ctx, deadline)
+	defer cancelPolls()
+	for {
+		process, err := project.GetImportSnapshotProcess(pollCtx, started.ImportID)
+		switch {
+		case descope.IsNotFoundError(err):
+			return fmt.Errorf("the snapshot import status is no longer available, the import may have finished and it is safe to run it again: %w", err)
+		case err != nil && !isTransientError(err):
+			return fmt.Errorf("failed to check the snapshot import status, the import may still be running on the server and it is safe to run it again: %w", err)
+		case err != nil:
+		case process.Status == descope.ImportSnapshotStatusCompleted:
+			shared.PrintProgress("Done")
+			return nil
+		case process.Status == descope.ImportSnapshotStatusFailed:
+			printImportFailure(process)
+			return errors.New("snapshot import failed")
+		}
+		if time.Now().After(deadline) && err != nil {
+			return fmt.Errorf("snapshot import did not finish within %s, it may still be running on the server and it is safe to run it again: %w", Flags.Timeout, err)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("snapshot import did not finish within %s, it may still be running on the server and it is safe to run it again", Flags.Timeout)
+		}
+		time.Sleep(importPollInterval)
+	}
+}
+
+var importPollInterval = 5 * time.Second
+
+func isTransientError(err error) bool {
+	descopeErr := descope.AsError(err)
+	if descopeErr == nil || descopeErr.Is(descope.ErrInvalidResponse) {
+		return true
+	}
+	statusCode, _ := descopeErr.Info[descope.ErrorInfoKeys.HTTPResponseStatusCode].(int)
+	return statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError
+}
+
+func printImportFailure(process *descope.ImportSnapshotProcess) {
+	if shared.Flags.Json {
+		shared.PrintIndented(process)
+		os.Exit(1)
+	}
+	shared.PrintProgress("Import failed: " + process.Error)
+	for _, step := range process.Steps {
+		for _, failure := range step.Failures {
+			if failure.Item == "" {
+				shared.PrintItem(step.Name + ": " + failure.Error)
+			} else {
+				shared.PrintItem(step.Name + ": " + failure.Item + ": " + failure.Error)
+			}
+		}
+	}
 }
 
 func (im *importer) Validate(req *descope.ValidateSnapshotRequest) error {
