@@ -91,6 +91,7 @@ changelog:
       - "^test:"
       - "^test\\("
       - "^chore"
+      - "^ci"
       - "merge conflict"
       - Merge pull request
       - Merge remote-tracking branch
